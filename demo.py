@@ -121,6 +121,51 @@ def main() -> None:
     for t in res.turns:
         print(f"    第{t.beat}拍 点名 {', '.join(t.call)} -> 歧义槽 {sorted(t.recon.ambiguous)}")
 
+    hr("7. 回程间隙量尺：方向历史 + 升降双表 + 磨床工单放行")
+    from probestation.backlash_scenarios import (
+        backlash_equal_reads_ambiguous_pair,
+        backlash_order_downhill_block,
+        backlash_order_tighter_second_step_block,
+        backlash_order_uphill_release,
+        handoff_ledger_demo,
+        no_backlash_ruler_legacy_flow,
+    )
+
+    cases = [
+        ("上行到4后两道均读5（容许均为7、不得下降）", backlash_order_uphill_release()),
+        ("第一道前改由6下行到5（同一张工单）", backlash_order_downhill_block()),
+        ("原上行记录，但第二道收紧到最多6", backlash_order_tighter_second_step_block()),
+        ("方向未知的两次相等读数（每道[4,7]、不许跌落）",
+         backlash_equal_reads_ambiguous_pair()),
+    ]
+    for title, case in cases:
+        d = case.decision
+        verdict = "领尺放行" if d.released else "不予放行"
+        print(f"  [{verdict}] {title}")
+        print(f"      尺号 {d.ruler_id}  联合可行校值对 {d.feasible_pairs}")
+        if not d.released:
+            for v in d.violations:
+                print(f"      排除: 对 {v['pair']} -> {'; '.join(v['problems'])}")
+
+    amb = cases[3][1]
+    print("  外部核验 (7,4) 能否同属一条走尺历史:")
+    ruled_out = amb.record.explain_pair(0, 1, 7.0, 4.0)
+    print("      feasible =", ruled_out["feasible"], "| 排除依据:", ruled_out["excluded_by"])
+    ruled_in = amb.record.explain_pair(0, 1, 7.0, 7.0)
+    print("      (7,7) feasible =", ruled_in["feasible"],
+          "| 见证:", json.dumps(ruled_in["witness_history"], ensure_ascii=False))
+
+    plain_rec, plain_dec = no_backlash_ruler_legacy_flow()
+    print("  无回程差量尺照旧出单: backlash =", plain_rec.table.backlash,
+          " 放行 =", plain_dec.released)
+
+    _ledger, entries = handoff_ledger_demo()
+    print("  交班册落账", len(entries), "条（含放行与拒收），全部 HMAC 验签 =",
+          all(_ledger.verify_entry(e) for e in entries))
+    for e in entries:
+        print(f"      seq{e['seq']} 尺号={e['ruler_id']} 放行={e['released']} "
+              f"签收={e['receiver']} 依据={e['basis'][:46]}…")
+
     print("\n完成。")
 
 
